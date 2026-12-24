@@ -1,13 +1,7 @@
 import { Dashboard } from "./Dashboard";
-import { SampleControls } from "./SampleControls";
-import { useSampleTurret } from "./sampleTurret";
+import { useTurretData } from "./useTurretData";
 
 export function App() {
-  const sample = useSampleTurret();
-  return (
-    <>
-      <Dashboard feed={sample.feed} />
-      <SampleControls scenario={sample.scenario} onChoose={sample.chooseScenario} onAddEvent={sample.addEvent} />
-    </>
-  );
+  const { data, failed } = useTurretData();
+  return <Dashboard data={data} failed={failed} />;
 }
