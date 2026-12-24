@@ -33,7 +33,7 @@ hardware:   Raspberry Pi 5 + Camera Module 3 Wide + pan/tilt servos + 12V pump
 model:      YOLO11n (COCO class 14, "bird")
 runs:       fully on device, no cloud inference
 reports_to: Supabase (event log + snapshots for building maintenance)
-approved:   yes, by my leasing office (instead of poisoning the pigeons)
+why:         sadly my leasing office was planning to poison them so this was the next best option
 ```
 
 ## ⚙️ How it works
