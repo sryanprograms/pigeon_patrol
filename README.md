@@ -29,7 +29,6 @@ The idea is simple. The turret sees a pigeon, confirms it's actually a pigeon, a
 
 ```yaml
 project:    Pigeon Patrol
-builder:    Sierra Ryan
 hardware:   Raspberry Pi 5 + Camera Module 3 Wide + pan/tilt servos + 12V pump
 model:      YOLO11n (COCO class 14, "bird")
 runs:       fully on device, no cloud inference
