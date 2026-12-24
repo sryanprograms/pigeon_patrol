@@ -1,41 +1,37 @@
 import sys
 import csv
 import os
+import signal
 import time
 from datetime import datetime
 
 import cv2
 from ultralytics import YOLO
 
+from control import Bird, Controller
 from uploader import Uploader
 
 SOURCE = sys.argv[1] if len(sys.argv) > 1 else "data/pigeons.mov"
 BIRD_CLASS = 14         # COCO class id for bird
+PERSON_CLASS = 0        # COCO class id for person
 CONF_THRESHOLD = 0.3    # tune later
+PERSON_CONF = 0.25      # lower than for birds on purpose: when unsure, don't fire
 
 SHOW_WINDOW = False     # False on the Pi (no screen), True on your Mac
 frame_count = 0
 fps_start = time.time()
 
-CONFIRM_FRAMES = 5      # frames in a row needed to confirm
-MAX_JUMP = 150          # pixels: farther than this = probably a different bird
-BURST_SEC = 0.5         # how long each spray lasts
-COOLDOWN_SEC = 1.0      # wait after a spray before it can fire again
+# Aiming, timing and spray limits are in control.py
 LOG_PATH = "shots.csv"
 
 AQUA = (255, 200, 0)
 YELLOW = (80, 220, 255)
 WHITE = (255, 255, 255)
 GRAY = (200, 200, 200)
+RED = (60, 60, 255)
 
 SNAPSHOT_DIR = "snapshots"
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
-
-streak = 0              # how many frames in a row we've seen the bird
-last_center = None      # where the bird was last frame
-spotted_logged = False  # has this bird visit been counted yet?
-state = "IDLE"          # IDLE, TRACKING, FIRING, COOLDOWN
-state_start = time.time()
 
 model = YOLO("yolo11n.pt")
 uploader = Uploader()
@@ -87,13 +83,16 @@ def draw_marker(frame, cx, cy, size):
     cv2.circle(frame, (cx, cy), 2, GRAY, -1, cv2.LINE_AA)
 
 
-def distance(a, b):
-    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
-
-
-def box_center(box):
+def to_bird(box):
     x1, y1, x2, y2 = box.xyxy[0].tolist()
-    return int((x1 + x2) / 2), int((y1 + y2) / 2)
+    size = int(max(x2 - x1, y2 - y1) / 2) + 10
+    return Bird(int((x1 + x2) / 2), int((y1 + y2) / 2), float(box.conf), size)
+
+
+def stop_signal(signum, frame):
+    # Leaves the main loop, so the "finally" block at the bottom runs
+    print("Asked to stop")
+    sys.exit(0)
 
 
 def log_shot(cx, cy, conf, raw_image, annotated_image):
@@ -138,85 +137,52 @@ def draw_scope(frame, cx, cy, size, conf, color=AQUA):
     cv2.putText(frame, label, (lx, ly), cv2.FONT_HERSHEY_SIMPLEX, 0.5, WHITE, 1, aa)
 
 
+# "systemctl stop" sends SIGTERM and closing an SSH window sends SIGHUP. By default both
+# kill Python on the spot, without running the cleanup that turns the pump off.
+signal.signal(signal.SIGTERM, stop_signal)
+signal.signal(signal.SIGHUP, stop_signal)
+
+controller = Controller(turret)
+
 try:
     while True:
+        frame_time = time.monotonic()
         ok, frame = read_frame()
         if not ok:
             break
         raw = frame.copy()  # clean frame, no overlays, for training data later
 
-        results = model(frame, classes=[BIRD_CLASS], conf=CONF_THRESHOLD, verbose=False)
+        results = model(frame, classes=[PERSON_CLASS, BIRD_CLASS],
+                        conf=min(PERSON_CONF, CONF_THRESHOLD), verbose=False)
         boxes = results[0].boxes
-        confirmed = False  # reset every frame
+        people = [b for b in boxes if int(b.cls) == PERSON_CLASS and float(b.conf) >= PERSON_CONF]
+        birds = [to_bird(b) for b in boxes if int(b.cls) == BIRD_CLASS and float(b.conf) >= CONF_THRESHOLD]
 
-        # ---------- Tracking ----------
-        if len(boxes) == 0:
-            streak = 0
-            last_center = None
-        else:
-            if last_center is None:
-                # No target yet: start with the most confident bird
-                best = max(boxes, key=lambda b: float(b.conf))
-            else:
-                # Already tracking: stick with the bird closest to where we last saw it
-                best = min(boxes, key=lambda b: distance(box_center(b), last_center))
+        # ---------- Decide: aim, spray or wait ----------
+        now = time.monotonic()
+        result = controller.step(birds, bool(people), now, frame_age=now - frame_time)
+        target = result.track.bird
 
-            x1, y1, x2, y2 = best.xyxy[0].tolist()
-            conf = float(best.conf)
-            cx, cy = int((x1 + x2) / 2), int((y1 + y2) / 2)
+        # ---------- Drawing ----------
+        for b in birds:
+            draw_marker(frame, b.cx, b.cy, 12)   # faint ring on every bird the model sees
+        for p in people:
+            x1, y1, x2, y2 = map(int, p.xyxy[0].tolist())
+            cv2.rectangle(frame, (x1, y1), (x2, y2), RED, 2)
+        if target:
+            color = YELLOW if result.track.confirmed else AQUA
+            draw_scope(frame, target.cx, target.cy, target.size, target.conf, color)
 
-            if last_center is None or distance((cx, cy), last_center) > MAX_JUMP:
-                streak = 1
-                spotted_logged = False   # new bird, not counted yet
-            else:
-                streak += 1
-
-            last_center = (cx, cy)
-            confirmed = streak >= CONFIRM_FRAMES
-
-            if confirmed and not spotted_logged:
-                uploader.send("spotted", conf, cx, cy)
-                spotted_logged = True
-
-            color = YELLOW if confirmed else AQUA
-            size = int(max(x2 - x1, y2 - y1) / 2) + 10
-
-            # Faint ring on every bird the model sees
-            for b in boxes:
-                bx, by = box_center(b)
-                draw_marker(frame, bx, by, 12)
-
-            draw_scope(frame, cx, cy, size, conf, color)
-
-        # ---------- State machine ----------
-        now = time.time()
-
-        if state in ("IDLE", "TRACKING"):
-            state = "TRACKING" if streak > 0 else "IDLE"
-            if confirmed:
-                turret.aim(cx, cy)
-                turret.fire(True)
-                raw_path, ann_path = log_shot(cx, cy, conf, raw, frame)
-                uploader.send("sprayed", conf, cx, cy, raw_path, ann_path)
-                state, state_start = "FIRING", now
-
-        elif state == "FIRING":
-            if now - state_start >= BURST_SEC:
-                turret.fire(False)
-                state, state_start = "COOLDOWN", now
-
-        elif state == "COOLDOWN":
-            if now - state_start >= COOLDOWN_SEC:
-                state = "IDLE"
-                streak = 0  # must re-confirm before the next shot
+        # ---------- Logging ----------
+        if result.track.newly_spotted:
+            uploader.send("spotted", target.conf, target.cx, target.cy)
+        if result.fired:
+            raw_path, ann_path = log_shot(target.cx, target.cy, target.conf, raw, frame)
+            uploader.send("sprayed", target.conf, target.cx, target.cy, raw_path, ann_path)
 
         # ---------- On-screen status ----------
-        if state == "TRACKING":
-            status = f"TRACKING  {min(streak, CONFIRM_FRAMES)}/{CONFIRM_FRAMES}"
-        else:
-            status = state
-        status_color = AQUA if state == "FIRING" else WHITE
-        cv2.putText(frame, status, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, status_color, 2, cv2.LINE_AA)
+        status_color = AQUA if controller.state == "FIRING" else WHITE
+        cv2.putText(frame, controller.status(now), (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, status_color, 2, cv2.LINE_AA)
 
         # FPS readout every 30 frames
         frame_count += 1
@@ -231,7 +197,10 @@ try:
                 break
 
 finally:
-    # Always runs, even on Ctrl+C or a crash: pump off, turret centered
+    # Runs on Ctrl+C, a crash or a service stop: pump off, turret centered.
+    # A second stop signal must not interrupt this.
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)
     turret.fire(False)
     turret.shutdown()
     if SOURCE == "camera":

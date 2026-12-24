@@ -50,18 +50,20 @@ stateDiagram-v2
     [*] --> IDLE
     IDLE --> TRACKING: bird detected
     TRACKING --> IDLE: bird lost
-    TRACKING --> FIRING: same bird for 5 frames
-    FIRING --> COOLDOWN: burst finished
+    TRACKING --> AIMING: same bird for 5 frames
+    AIMING --> FIRING: servos settled, bird still there
+    AIMING --> TRACKING: person seen or bird lost
+    FIRING --> COOLDOWN: burst finished or person seen
     COOLDOWN --> IDLE: cooldown over
 ```
 
 | Stage | What happens |
 |---|---|
 | **Detect** | YOLO11n looks for birds in each 1280x720 frame from the wide camera |
-| **Track** | Sticks to the bird closest to where it was last frame, and resets if it jumps too far |
+| **Track** | Sticks to the bird closest to where it was last frame, and remembers it for 1 second if it disappears |
 | **Confirm** | Needs 5 frames in a row (about 1 second) before it commits |
-| **Aim** | Converts the bird's pixel position into pan and tilt servo angles |
-| **Fire** | Pump runs for a short burst through a MOSFET on GPIO17 |
+| **Aim** | Converts the bird's pixel position into pan and tilt servo angles, then waits 0.5 seconds for the servos to settle |
+| **Fire** | Pump runs for a short burst through a MOSFET on GPIO17, at most once every 10 seconds and 20 times an hour |
 | **Log** | Saves a clean and an annotated snapshot, then uploads both to Supabase |
 
 ```mermaid
@@ -109,9 +111,11 @@ flowchart LR
 
 ```
 pigeon_patrol/
-├── detect.py      # main loop: detection, tracking, state machine, logging
+├── detect.py      # main loop: camera, detection, drawing, logging
+├── control.py     # decides when to aim and spray, with all the timing and safety settings
 ├── turret.py      # real servo + pump control
 ├── uploader.py    # background uploads to Supabase
+├── tests/         # safety tests, no hardware needed
 ├── data/          # test videos (not committed)
 ├── snapshots/     # local shot images (not committed)
 └── .env           # Supabase keys, lives only on the Pi (never committed)
@@ -133,6 +137,10 @@ python detect.py data/pigeons.mov
 
 # Live camera on the Pi
 python detect.py camera
+
+# Run the safety tests (no hardware needed)
+pip install pytest
+python -m pytest
 ```
 
 To upload events, make a `.env` file on the Pi with `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Without it the turret still runs and just skips uploading.
@@ -146,7 +154,9 @@ To upload events, make a `.env` file on the Pi with `SUPABASE_URL` and `SUPABASE
 - [x] Event and snapshot uploads to Supabase
 - [ ] Servos and pump wired and bench tested
 - [ ] Pixel to angle calibration
-- [ ] Safety checks (person detection, firing zone, servo limits)
+- [x] Person check, pump off timer, spray limits (tested with a mock turret)
+- [ ] Same safety checks tested on the real hardware
+- [ ] Firing zone
 - [ ] Weatherproof enclosure and roof install
 - [ ] Video clips of each spray
 - [ ] Maintenance dashboard with daily stats
@@ -155,8 +165,10 @@ To upload events, make a `.env` file on the Pi with `SUPABASE_URL` and `SUPABASE
 ## 🛡️ Safety
 
 - Water only, short bursts, aimed at birds that are on the roof
-- The pump always shuts off when the program stops or crashes
-- The turret will not fire if a person is in view (in progress)
+- The pump shuts off when the program stops, crashes or is stopped as a service
+- The pump also has its own 1 second off timer, in case the main loop freezes
+- Sprays are limited to one every 10 seconds and 20 per hour
+- The turret holds fire while it detects a person, and for 2 seconds after. Detection can miss people, so the nozzle must also be mounted so it can't reach walkways or balconies
 - Snapshots go to a private bucket that only signed in building staff can see
 
 ## 👋 About me
