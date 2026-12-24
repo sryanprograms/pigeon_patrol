@@ -47,8 +47,8 @@ stateDiagram-v2
     TRACKING --> IDLE: bird lost
     TRACKING --> AIMING: same bird for 5 frames
     AIMING --> FIRING: servos settled, bird still there
-    AIMING --> TRACKING: person seen or bird lost
-    FIRING --> COOLDOWN: burst finished or person seen
+    AIMING --> TRACKING: bird lost
+    FIRING --> COOLDOWN: burst finished
     COOLDOWN --> IDLE: cooldown over
 ```
 
@@ -149,12 +149,12 @@ To upload events, make a `.env` file on the Pi with `SUPABASE_URL` and `SUPABASE
 - [x] Event and snapshot uploads to Supabase
 - [ ] Servos and pump wired and bench tested
 - [ ] Pixel to angle calibration
-- [x] Person check, pump off timer, spray limits (tested with a mock turret)
+- [x] Pump off timer, spray limits (tested with a mock turret)
 - [ ] Same safety checks tested on the real hardware
 - [ ] Firing zone
 - [ ] Weatherproof enclosure and roof install
 - [ ] Video clips of each spray
-- [ ] Maintenance dashboard with daily stats
+- [ ] Public, view only dashboard with daily stats
 - [ ] Faster inference (NCNN export)
 
 ## 🛡️ Safety
@@ -163,8 +163,9 @@ To upload events, make a `.env` file on the Pi with `SUPABASE_URL` and `SUPABASE
 - The pump shuts off when the program stops, crashes or is stopped as a service
 - The pump also has its own 1 second off timer, in case the main loop freezes
 - Sprays are limited to one every 10 seconds and 20 per hour, even if the program restarts
-- The turret holds fire while it detects a person, and for 2 seconds after. Detection can miss people, so the nozzle must also be mounted so it can't reach walkways or balconies
-- Snapshots go to a private bucket that only signed in building staff can see
+- Mount the nozzle so it can't reach walkways or balconies
+- The dashboard will be public and view only: anyone with the link can see events and rooftop snapshots, but nobody can control the turret from it
+- The turret only sends data out and never takes commands over the internet. To stop it, use the kill switch
 
 ## 👋 About me
 
