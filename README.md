@@ -157,16 +157,6 @@ To upload events, make a `.env` file on the Pi with `SUPABASE_URL` and `SUPABASE
 - [ ] Public, view only dashboard with daily stats
 - [ ] Faster inference (NCNN export)
 
-## 🛡️ Safety
-
-- Water only, short bursts, aimed at birds that are on the roof
-- The pump shuts off when the program stops, crashes or is stopped as a service
-- The pump also has its own 1 second off timer, in case the main loop freezes
-- Sprays are limited to one every 10 seconds and 20 per hour, even if the program restarts
-- Mount the nozzle so it can't reach walkways or balconies
-- The dashboard will be public and view only: anyone with the link can see events and rooftop snapshots, but nobody can control the turret from it
-- The turret only sends data out and never takes commands over the internet. To stop it, use the kill switch
-
 ## 👋 About me
 
 I'm Sierra, a Data Science student at Arizona State with a concentration in Geospatial AI Systems and I love building computer vision, GIS, and autonomy projects!
