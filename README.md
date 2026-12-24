@@ -12,10 +12,6 @@
   <img src="https://img.shields.io/badge/status-in%20development-FFC107?style=for-the-badge" alt="Status"/>
 </p>
 
-<p align="center">
-  <b>Spot it. Track it. Splash it.</b>
-</p>
-
 ---
 
 <!-- Swap this for a real GIF of the turret once it's on the roof -->
