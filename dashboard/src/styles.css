@@ -1,0 +1,126 @@
+:root {
+  --background: #121212;
+  --panel: #1e1e1f;
+  --raised: #2f3031;
+  --text: #f1f1f0;
+  --muted: #a1a1a0;
+  /* Color always means something, and always comes with a word */
+  --pigeon: #f3a05f;
+  --turret: #6cd5bb;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 12px;
+  background: var(--background);
+  color: var(--text);
+  font: 13px/1.45 "Red Hat Text Variable", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+h1, h2, p, ol, dl, dd { margin: 0; padding: 0; list-style: none; }
+h1 { font-size: 16px; font-weight: 650; }
+h2 { font-size: 13px; font-weight: 550; }
+strong { font-weight: 650; }
+
+button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--raised);
+  color: inherit;
+  font: inherit;
+  font-weight: 550;
+}
+button { cursor: pointer; }
+button:hover:not(:disabled) { filter: brightness(1.15); }
+button:disabled { cursor: not-allowed; opacity: 0.55; }
+button[aria-pressed="true"] { background: var(--text); color: var(--background); }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+.panel { overflow: hidden; border-radius: 10px; background: var(--panel); }
+.muted { color: var(--muted); }
+.healthy, .sprayed { color: var(--turret); }
+.spotted { color: var(--pigeon); }
+.row { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ---------- Main screen ---------- */
+.dashboard, .sample { max-width: 1120px; margin: auto; }
+.dashboard, .side { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; }
+header { display: flex; align-items: baseline; gap: 12px; padding: 2px 4px; }
+header .muted { margin-left: 6px; }
+header [role="status"] { margin-left: auto; font-weight: 550; }
+
+.viewer svg { display: block; width: 100%; }
+.empty-view { display: grid; place-items: center; aspect-ratio: 16 / 9; padding: 12px; text-align: center; color: var(--muted); }
+.viewer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 10px 14px;
+}
+.caption span { margin-left: 8px; }
+.switcher { display: flex; align-items: center; margin-left: auto; border-radius: 6px; background: var(--raised); }
+.switcher h2 { min-width: 72px; flex: 1; text-align: center; }
+.switcher button { width: 44px; padding: 0; background: none; font-size: 18px; }
+
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); padding: 12px 14px; }
+.stats dt { color: var(--muted); font-size: 12px; }
+.stats dd { font-size: 18px; font-weight: 600; }
+
+.log-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 14px; }
+/* Ends partway through a row, as a hint that the list scrolls */
+.log { max-height: 200px; overflow-y: auto; padding: 0 6px 6px; }
+.log li.muted { padding: 8px; }
+.log button {
+  display: grid;
+  grid-template-columns: 58px 1fr auto;
+  align-items: center;
+  width: 100%;
+  padding: 0 8px;
+  background: none;
+  font-weight: 450;
+  text-align: left;
+}
+.log button[aria-pressed="true"] { background: var(--raised); color: inherit; }
+.log :focus-visible { outline-offset: -2px; }
+
+.sample { margin-top: 24px; }
+.sample .row { margin-top: 8px; }
+
+@media (min-width: 720px) {
+  .dashboard { grid-template-columns: minmax(0, 5fr) minmax(270px, 2fr); }
+  header { grid-column: 1 / -1; }
+  .log { max-height: 262px; }
+}
+@media (max-width: 719px) {
+  .switcher { width: 100%; }
+  .viewer-bar { padding: 10px; }
+  .caption { padding-left: 4px; }
+}
+/* Smaller controls where there's a mouse; full size for thumbs */
+@media (min-width: 720px) and (pointer: fine) {
+  button { min-height: 34px; }
+  .switcher button { width: 34px; }
+}
+
+/* ---------- Drawings ---------- */
+.target { fill: none; stroke: var(--pigeon); stroke-width: 3; vector-effect: non-scaling-stroke; }
+.field-of-view { fill: #262728; }
+.gun-reach { fill: #303233; }
+.tick { stroke: #6b6c6d; stroke-width: 0.8; }
+.tick.major { stroke: var(--text); }
+.gun-beam { fill: var(--turret); opacity: 0.5; }
+.sprayed-dot { fill: var(--pigeon); opacity: 0.6; }
+.pigeon-line path { stroke: var(--pigeon); stroke-width: 1.2; }
+.pigeon-line circle { fill: var(--pigeon); }
+.turret { fill: var(--background); }
+.turret-ring { fill: var(--text); }
+.gun-beam, .pigeon-line { transform-origin: 160px 160px; transition: transform 300ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .gun-beam, .pigeon-line { transition: none; }
+}
