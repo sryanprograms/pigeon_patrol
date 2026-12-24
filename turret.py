@@ -1,3 +1,5 @@
+import threading
+
 from adafruit_servokit import ServoKit
 from gpiozero import OutputDevice
 
@@ -13,6 +15,10 @@ PUMP_PIN = 17            # Pi GPIO pin wired to the MOSFET module
 PAN_MIN, PAN_MAX = 45, 135
 TILT_MIN, TILT_MAX = 70, 110
 
+# Longest the pump can ever stay on, even if the main loop freezes.
+# Keep this a bit longer than BURST_SEC in control.py, which ends sprays normally.
+MAX_PUMP_SEC = 1.0
+
 
 FRAME_W, FRAME_H = 1280, 720   # camera resolution
 
@@ -26,6 +32,9 @@ class Turret:
         for ch in (PAN_CHANNEL, TILT_CHANNEL):
             self.kit.servo[ch].set_pulse_width_range(500, 2500)   # DS3225 range
         self.pump = OutputDevice(PUMP_PIN, active_high=True, initial_value=False)
+        self._lock = threading.Lock()   # the timer runs on its own thread, so take turns
+        self._off_timer = None          # set only while the pump is on
+        self._closed = False
         self.center()
 
     def _move(self, pan, tilt):
@@ -49,12 +58,34 @@ class Turret:
         print(f"AIM pixel ({cx}, {cy}) -> pan {pan:.0f}, tilt {tilt:.0f}")
 
     def fire(self, on):
-        if on:
-            self.pump.on()
-        else:
-            self.pump.off()
+        with self._lock:
+            if on:
+                if self._closed or self._off_timer is not None:
+                    return              # shut down, or already spraying: never extend it
+                timer = threading.Timer(MAX_PUMP_SEC, lambda: self._time_up(timer))
+                timer.daemon = True
+                self._off_timer = timer
+                timer.start()           # start the countdown BEFORE the water
+                self.pump.on()
+            else:
+                self._pump_off()
         print("PUMP ON" if on else "PUMP OFF")
 
+    def _pump_off(self):
+        self.pump.off()
+        if self._off_timer is not None:
+            self._off_timer.cancel()
+            self._off_timer = None
+
+    def _time_up(self, timer):
+        with self._lock:
+            if self._off_timer is not timer:
+                return                  # that spray already ended normally
+            self._pump_off()
+        print("PUMP OFF (safety timer: the main loop was too slow)")
+
     def shutdown(self):
-        self.pump.off()       # pump ALWAYS off on exit
+        with self._lock:
+            self._closed = True
+            self._pump_off()  # pump ALWAYS off on exit
         self.center()

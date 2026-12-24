@@ -6,3 +6,5 @@ runs/
 data/
 shots.csv
 snapshots/
+sprays.json
+sprays.json.tmp
