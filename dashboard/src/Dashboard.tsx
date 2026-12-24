@@ -1,46 +1,49 @@
 import { useState } from "react";
 import { CameraView } from "./CameraView";
 import { OverheadView } from "./OverheadView";
-import { eventsToday, formatAge, formatDirection, formatTime, isOffline, pigeonBearing, secondsSince } from "./turretMath";
-import type { EventType, TurretFeed } from "./types";
+import { formatAge, formatDirection, formatTime, pigeonBearing, secondsSince } from "./turretMath";
+import type { EventType, TurretData } from "./types";
 import { useNow } from "./useNow";
 
 const LABELS: Record<EventType, string> = { spotted: "Spotted", sprayed: "Sprayed" };
 
-export function Dashboard({ feed }: { feed: TurretFeed }) {
+interface Props {
+  data: TurretData | null; // null until the first load finishes
+  failed: boolean; // the latest check didn't get through
+}
+
+export function Dashboard({ data, failed }: Props) {
   const now = useNow();
   const [view, setView] = useState<"camera" | "overhead">("camera");
-  // null means Live: always show the newest event, even as new ones arrive
+  // null means follow the newest event as new ones arrive
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
-  const { events, lastSeen } = feed;
+  const events = data?.events ?? [];
+  const sprayedToday = data?.sprayedToday ?? [];
+  const newest = events[0];
   const picked = events.find((e) => e.id === selectedId);
-  const shown = picked ?? events[0];
-  const live = !picked;
-  const offline = isOffline(lastSeen, now);
-  const sprayedToday = eventsToday(events, "sprayed", now);
+  const shown = picked ?? newest;
+  const emptyText = data ? "No events yet" : failed ? "Couldn't load events" : "Loading…";
   const flip = () => setView(view === "camera" ? "overhead" : "camera");
 
   return (
     <main className="dashboard">
       <header>
         <h1>Pigeon Patrol</h1>
-        <p>
-          Turret {feed.name} <span className="muted">Sample data</span>
-        </p>
-        <span role="status" className={offline ? "muted" : "healthy"}>
-          {offline ? "× Offline" : "● Online"}
+        <p>Turret T-01</p>
+        <span role="status" className="muted">
+          {failed && "Couldn't connect. Trying again…"}
         </span>
       </header>
 
       <section className="panel viewer" aria-label="Event view">
-        {!shown && <p className="empty-view">No events yet</p>}
+        {!shown && <p className="empty-view">{emptyText}</p>}
         {shown && (view === "camera" ? <CameraView event={shown} /> : <OverheadView event={shown} sprayedToday={sprayedToday} />)}
         <div className="viewer-bar">
           <p className="caption">
             {shown && (
               <>
-                <strong>{live ? "Live" : "Replay"}</strong> <span>{formatTime(shown.createdAt, now)}</span>{" "}
+                <strong>{formatTime(shown.createdAt, now)}</strong>{" "}
                 <span className={shown.type}>{LABELS[shown.type]}</span>{" "}
                 <span className="muted">About {formatDirection(pigeonBearing(shown.cx))}</span>
               </>
@@ -56,23 +59,18 @@ export function Dashboard({ feed }: { feed: TurretFeed }) {
 
       <div className="side">
         <dl className="panel stats">
-          <Stat label="Sprays today" value={sprayedToday.length} />
-          <Stat label="Spotted today" value={eventsToday(events, "spotted", now).length} />
-          <Stat label="Last seen" value={lastSeen ? `${formatAge(secondsSince(lastSeen, now))} ago` : "Never"} />
+          <Stat label="Sprays today" value={data ? sprayedToday.length : "–"} />
+          <Stat label="Spotted today" value={data ? data.spottedToday : "–"} />
+          <Stat label="Last spray" value={newest ? `${formatAge(secondsSince(newest.createdAt, now))} ago` : "–"} />
         </dl>
 
         <section className="panel" aria-label="Events">
-          <div className="log-bar">
-            <h2>Events</h2>
-            <button aria-pressed={live} disabled={!shown} onClick={() => setSelectedId(null)}>
-              Live
-            </button>
-          </div>
+          <h2 className="log-title">Events</h2>
           <ol className="log" aria-label="Event log, newest first">
-            {events.length === 0 && <li className="muted">Nothing logged yet.</li>}
+            {events.length === 0 && <li className="muted">{emptyText}</li>}
             {events.map((e) => (
               <li key={e.id}>
-                <button aria-pressed={e === shown} onClick={() => setSelectedId(e.id)}>
+                <button aria-pressed={e === shown} onClick={() => setSelectedId(e === newest ? null : e.id)}>
                   <span className={e.type}>{LABELS[e.type]}</span>{" "}
                   <span className="muted">{formatDirection(pigeonBearing(e.cx))}</span>{" "}
                   <span>{formatTime(e.createdAt, now)}</span>

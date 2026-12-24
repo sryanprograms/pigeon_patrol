@@ -1,10 +1,6 @@
-import type { TurretEvent } from "./types";
-
-export const FRAME_WIDTH = 1280;
-export const FRAME_HEIGHT = 720;
-export const CAMERA_FOV = 102; // degrees, Camera Module 3 Wide
+const FRAME_WIDTH = 1280;
+const CAMERA_FOV = 102; // degrees, Camera Module 3 Wide
 export const GUN_REACH = 45; // degrees each way, from PAN_MIN and PAN_MAX in turret.py
-const OFFLINE_AFTER_SEC = 30;
 
 /** Degrees right of center. Approximate: ignores lens distortion. */
 export function pigeonBearing(cx: number): number {
@@ -27,10 +23,6 @@ export function secondsSince(iso: string, now: number): number {
   return Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
 }
 
-export function isOffline(lastSeen: string | null, now: number): boolean {
-  return lastSeen === null || secondsSince(lastSeen, now) > OFFLINE_AFTER_SEC;
-}
-
 export function formatAge(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
@@ -48,8 +40,4 @@ export function formatTime(iso: string, now: number): string {
   const time = date.toLocaleTimeString("en-US", { hourCycle: "h23" });
   if (isSameDay(iso, now)) return time;
   return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${time}`;
-}
-
-export function eventsToday(events: TurretEvent[], type: TurretEvent["type"], now: number): TurretEvent[] {
-  return events.filter((e) => e.type === type && isSameDay(e.createdAt, now));
 }
