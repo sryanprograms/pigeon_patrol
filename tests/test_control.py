@@ -1,6 +1,8 @@
 """Tests for the decision logic. No camera, model or pump needed: time is just a number."""
+import time
+
 import control
-from control import Bird, Controller, Tracker
+from control import Bird, Controller, SprayLog, Tracker
 
 DT = 0.1  # pretend each frame takes 0.1 seconds
 
@@ -20,9 +22,9 @@ class FakeTurret:
 class Sim:
     """Feeds frames to a Controller and remembers when it sprayed."""
 
-    def __init__(self):
+    def __init__(self, **kw):
         self.turret = FakeTurret()
-        self.c = Controller(self.turret)
+        self.c = Controller(self.turret, **kw)
         self.now = 1000.0
         self.shots = []
 
@@ -98,6 +100,46 @@ def test_hourly_limit_then_recovers():
         in_hour = [t for t in s.shots if start <= t < start + 3600]
         assert len(in_hour) <= control.MAX_SPRAYS_PER_HOUR
     assert len(s.shots) > control.MAX_SPRAYS_PER_HOUR  # it does come back
+
+
+def test_restart_keeps_the_cooldown():
+    s = Sim(sprays=[999.0])    # sprayed 1 second before this run started
+    s.run(30, BIRD)
+    assert s.shots and s.shots[0] - 999.0 >= control.COOLDOWN_SEC
+
+
+def test_restart_keeps_the_hourly_limit():
+    s = Sim(sprays=[900.0] * control.MAX_SPRAYS_PER_HOUR)
+    s.run(60, BIRD)
+    assert s.shots == []
+
+
+def test_does_not_spray_if_the_spray_cannot_be_saved():
+    s = Sim(save_sprays=lambda sprays: False)    # for example, a full SD card
+    s.run(60, BIRD)
+    assert s.shots == [] and not s.turret.pump_on
+
+
+def test_spray_log_survives_a_restart(tmp_path):
+    path = tmp_path / "sprays.json"
+    now = time.monotonic()
+    assert SprayLog(path).load() == []
+    assert SprayLog(path).save([now - 4000, now - 100, now - 5])
+    loaded = SprayLog(path).load()
+    assert [round(time.monotonic() - t) for t in loaded] == [100, 5]    # over an hour old: dropped
+
+
+def test_spray_log_plays_safe_with_odd_files(tmp_path):
+    path = tmp_path / "sprays.json"
+    for bad in ("", "not json", "5", '["x"]', "[null]", "[NaN]"):
+        path.write_text(bad)
+        assert len(SprayLog(path).load()) == control.MAX_SPRAYS_PER_HOUR, bad
+    path.write_text(f"[{time.time() + 9999}]")    # the clock went backwards
+    assert time.monotonic() - SprayLog(path).load()[0] < 1
+
+
+def test_spray_log_reports_a_failed_save(tmp_path):
+    assert SprayLog(tmp_path / "missing_folder" / "sprays.json").save([1.0]) is False
 
 
 # ---------- 5. Servo settling ----------

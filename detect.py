@@ -8,7 +8,7 @@ from datetime import datetime
 import cv2
 from ultralytics import YOLO
 
-from control import Bird, Controller
+from control import Bird, Controller, SprayLog
 from uploader import Uploader
 
 SOURCE = sys.argv[1] if len(sys.argv) > 1 else "data/pigeons.mov"
@@ -23,6 +23,7 @@ fps_start = time.time()
 
 # Aiming, timing and spray limits are in control.py
 LOG_PATH = "shots.csv"
+SPRAY_LOG_PATH = "sprays.json"   # recent spray times, so a restart keeps the limits
 
 AQUA = (255, 200, 0)
 YELLOW = (80, 220, 255)
@@ -89,10 +90,14 @@ def to_bird(box):
     return Bird(int((x1 + x2) / 2), int((y1 + y2) / 2), float(box.conf), size)
 
 
+stop_requested = False
+
+
 def stop_signal(signum, frame):
-    # Leaves the main loop, so the "finally" block at the bottom runs
-    print("Asked to stop")
-    sys.exit(0)
+    # Only set a flag; the main loop checks it before each frame. Raising an error or
+    # printing here could interrupt turret.py halfway through switching the pump.
+    global stop_requested
+    stop_requested = True
 
 
 def log_shot(cx, cy, conf, raw_image, annotated_image):
@@ -137,15 +142,20 @@ def draw_scope(frame, cx, cy, size, conf, color=AQUA):
     cv2.putText(frame, label, (lx, ly), cv2.FONT_HERSHEY_SIMPLEX, 0.5, WHITE, 1, aa)
 
 
-# "systemctl stop" sends SIGTERM and closing an SSH window sends SIGHUP. By default both
-# kill Python on the spot, without running the cleanup that turns the pump off.
+# Ctrl+C sends SIGINT, "systemctl stop" sends SIGTERM and closing an SSH window sends SIGHUP.
+# Without this, they could stop Python before the cleanup turns the pump off.
+signal.signal(signal.SIGINT, stop_signal)
 signal.signal(signal.SIGTERM, stop_signal)
-signal.signal(signal.SIGHUP, stop_signal)
+if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:   # "nohup" means keep running, so respect it
+    signal.signal(signal.SIGHUP, stop_signal)
 
-controller = Controller(turret)
+spray_log = SprayLog(SPRAY_LOG_PATH)
+recent_sprays = spray_log.load()
+print(f"Sprays in the last hour: {len(recent_sprays)}")
+controller = Controller(turret, recent_sprays, spray_log.save)
 
 try:
-    while True:
+    while not stop_requested:
         frame_time = time.monotonic()
         ok, frame = read_frame()
         if not ok:

@@ -167,7 +167,7 @@ To upload events, make a `.env` file on the Pi with `SUPABASE_URL` and `SUPABASE
 - Water only, short bursts, aimed at birds that are on the roof
 - The pump shuts off when the program stops, crashes or is stopped as a service
 - The pump also has its own 1 second off timer, in case the main loop freezes
-- Sprays are limited to one every 10 seconds and 20 per hour
+- Sprays are limited to one every 10 seconds and 20 per hour, even if the program restarts
 - The turret holds fire while it detects a person, and for 2 seconds after. Detection can miss people, so the nozzle must also be mounted so it can't reach walkways or balconies
 - Snapshots go to a private bucket that only signed in building staff can see
 

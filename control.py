@@ -6,6 +6,10 @@ detect.py calls Controller.step() once per frame.
 "now" is always time.monotonic(): a stopwatch that only counts up. The Pi's normal
 clock can jump when it syncs with the internet, which would break these timers.
 """
+import json
+import math
+import os
+import time
 from collections import deque
 from dataclasses import dataclass
 
@@ -92,18 +96,61 @@ class Tracker:
         return Track(bird, confirmed, newly_spotted)
 
 
+class SprayLog:
+    """Remembers recent sprays in a small file, so a restart can't reset the spray limits.
+
+    The file uses normal clock time, because the monotonic stopwatch restarts with the Pi.
+    """
+
+    def __init__(self, path):
+        self.path = path
+
+    def load(self):
+        """Spray times from the last hour, as time.monotonic() values, oldest first."""
+        now = time.monotonic()
+        try:
+            with open(self.path) as f:
+                saved = [float(t) for t in json.load(f)]
+            if not all(math.isfinite(t) for t in saved):
+                raise ValueError("bad time")
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError, TypeError) as e:
+            print(f"Can't read {self.path} ({e}), so no spraying for an hour")
+            return [now] * MAX_SPRAYS_PER_HOUR
+        # A time in the future means the clock went backwards: count it as just now
+        ages = [max(0.0, time.time() - t) for t in saved]
+        return sorted(now - age for age in ages if age < 3600)
+
+    def save(self, sprays):
+        """Returns True if saved. Writes a new file first, so a power cut can't leave half a file."""
+        offset = time.time() - time.monotonic()
+        temp = f"{self.path}.tmp"
+        try:
+            with open(temp, "w") as f:
+                json.dump([t + offset for t in sprays], f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp, self.path)
+            return True
+        except OSError as e:
+            print(f"Not spraying: can't save {self.path} ({e})")
+            return False
+
+
 class Controller:
     """States: IDLE -> TRACKING -> AIMING -> FIRING -> COOLDOWN -> IDLE"""
 
-    def __init__(self, turret):
+    def __init__(self, turret, sprays=(), save_sprays=lambda sprays: True):
         self.turret = turret
+        self.save_sprays = save_sprays
         self.tracker = Tracker()
         self.state = "IDLE"
         self.state_start = 0.0
         self.aimed_at = None       # pixel the servos are pointing at
         self.aimed_id = None       # which pigeon that was
         self.hold_until = None     # no firing before this time (person seen)
-        self.sprays = deque()      # start times of sprays in the last hour
+        self.sprays = deque(sprays)    # start times of sprays in the last hour
 
     def _set_state(self, state, now):
         self.state, self.state_start = state, now
@@ -118,6 +165,11 @@ class Controller:
         while self.sprays and now - self.sprays[0] >= 3600:
             self.sprays.popleft()
         return len(self.sprays) < MAX_SPRAYS_PER_HOUR
+
+    def _spray_allowed(self, now):
+        # The gap check matters after a restart, when there is no COOLDOWN state to wait in
+        recent = self.sprays and now - self.sprays[-1] < COOLDOWN_SEC
+        return self._under_hourly_limit(now) and not recent
 
     def step(self, birds, person_seen, now, frame_age=0.0):
         # People first: this check comes before anything that could spray
@@ -137,7 +189,7 @@ class Controller:
 
         if self.state in ("IDLE", "TRACKING"):
             self.state = "TRACKING" if track.bird else "IDLE"
-            if track.confirmed and not holding and self._under_hourly_limit(now):
+            if track.confirmed and not holding and self._spray_allowed(now):
                 self._aim(track.bird, now)
 
         elif self.state == "AIMING":
@@ -148,9 +200,13 @@ class Controller:
                     self._aim(track.bird, now)
                 elif elapsed >= SETTLE_SEC:
                     self.sprays.append(now)
-                    self._set_state("FIRING", now)
-                    self.turret.fire(True)
-                    fired = True
+                    if self.save_sprays(self.sprays):
+                        self._set_state("FIRING", now)
+                        self.turret.fire(True)
+                        fired = True
+                    else:
+                        self.sprays.pop()
+                        self._set_state("COOLDOWN", now)    # try again later
 
         elif self.state == "FIRING":
             if elapsed >= BURST_SEC:
